@@ -1,0 +1,195 @@
+// تكنو خريج - الواجهة الحية v1
+// ملف مستقل: لا يعدل أي كود موجود. للتعطيل احذف سطر استدعائه من index.html
+(function(){
+  'use strict';
+  if(window.__tkLiveHome) return; window.__tkLiveHome = true;
+
+  var QUESTIONS = [
+    {q:'مين فينا لقى شغل بعد التخرج؟', a:'اشتغلت 💼', b:'لسه بدور 🔍'},
+    {q:'أصعب حاجة بعد التخرج؟', a:'ألاقي شغل', b:'أعمل CV كويس'},
+    {q:'بتشتغل في مجالك؟', a:'أيوه في مجالي', b:'لا، مجال تاني'},
+    {q:'ايه أهم مهارة للخريج دلوقتي؟', a:'الذكاء الاصطناعي', b:'الإنجليزي'},
+    {q:'تفضل الشغل ازاي؟', a:'من البيت 🏠', b:'من المكتب 🏢'},
+    {q:'مين فينا عمل مشروع تخرج بنفسه؟', a:'عملته بنفسي 💪', b:'كان معايا فريق'},
+    {q:'أول مرتب تتوقعه كام؟', a:'أقل من 8000', b:'أكتر من 8000'}
+  ];
+  var dayKey = new Date().toISOString().slice(0,10);
+  var qIndex = Math.floor(Date.now()/86400000) % QUESTIONS.length;
+  var Q = QUESTIONS[qIndex];
+  var state = {users:[], posts:[], comments:[], votes:{a:0,b:0}, myVote:null, loaded:false};
+
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function cur(){ try{return JSON.parse(localStorage.getItem('tk_cur')||'null');}catch(e){return null;} }
+  function db(){ try{return window.firebase && firebase.firestore ? firebase.firestore() : null;}catch(e){return null;} }
+  function ts(t){ t=Number(t)||0; return t && t<1000000000000 ? t*1000 : t; }
+  function ago(t){ if(!t) return ''; var d=Date.now()-ts(t); if(d<60000) return 'دلوقتي'; if(d<3600000) return 'من '+Math.floor(d/60000)+' دقيقة'; if(d<86400000) return 'من '+Math.floor(d/3600000)+' ساعة'; return 'من '+Math.floor(d/86400000)+' يوم'; }
+
+  function injectStyle(){
+    if(document.getElementById('tk-live-style')) return;
+    var st=document.createElement('style'); st.id='tk-live-style';
+    st.textContent = [
+      '.tk-live{margin:12px;padding:16px;border-radius:22px;background:linear-gradient(160deg,#131c2b,#0d1420);border:1px solid rgba(245,158,11,.35);box-shadow:0 0 28px rgba(245,158,11,.12);color:#fff;font-family:Tajawal,sans-serif}',
+      '.tk-live .row{display:flex;align-items:center;gap:12px}',
+      '.tk-ava{width:56px;height:56px;border-radius:50%;flex:0 0 56px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;color:#111;background:linear-gradient(135deg,#f59e0b,#fbbf24);box-shadow:0 0 18px rgba(245,158,11,.55);overflow:hidden}',
+      '.tk-ava img{width:100%;height:100%;object-fit:cover}',
+      '.tk-name{font-size:19px;font-weight:900;line-height:1.25}',
+      '.tk-sub{font-size:11px;color:#9aa4b2;margin-top:2px}',
+      '.tk-badge{display:inline-block;background:linear-gradient(135deg,#f59e0b,#d97706);color:#111;font-size:10px;font-weight:900;padding:2px 9px;border-radius:99px;margin-inline-start:6px;vertical-align:middle}',
+      '.tk-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:14px}',
+      '.tk-stat{background:rgba(255,255,255,.05);border:1px solid rgba(42,52,65,.8);border-radius:14px;padding:9px 4px;text-align:center}',
+      '.tk-stat b{font-size:17px;display:block}',
+      '.tk-stat span{font-size:10px;color:#9aa4b2}',
+      '.tk-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ef4444;margin-inline-end:5px;animation:tkpulse 1.2s infinite}',
+      '@keyframes tkpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}',
+      '.tk-act{margin-top:12px;display:grid;gap:6px}',
+      '.tk-act div{font-size:11.5px;color:#cbd5e1;background:rgba(255,255,255,.04);border-radius:10px;padding:7px 10px;animation:tkin .45s ease}',
+      '@keyframes tkin{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}',
+      '.tk-poll{margin-top:14px;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.35);border-radius:16px;padding:13px}',
+      '.tk-poll h3{margin:0 0 4px;font-size:16px;font-weight:900}',
+      '.tk-poll p{margin:0 0 10px;font-size:10.5px;color:#9aa4b2}',
+      '.tk-vote{display:grid;grid-template-columns:1fr 1fr;gap:8px}',
+      '.tk-vote button{border:0;cursor:pointer;padding:12px 6px;border-radius:13px;font-family:inherit;font-weight:900;font-size:13px;color:#fff;background:linear-gradient(135deg,#2563eb,#7c3aed)}',
+      '.tk-vote button:last-child{background:linear-gradient(135deg,#d97706,#f59e0b);color:#111}',
+      '.tk-bar{height:30px;border-radius:10px;background:rgba(255,255,255,.07);overflow:hidden;position:relative;margin-bottom:7px}',
+      '.tk-bar i{position:absolute;inset:0;width:0;background:linear-gradient(90deg,#2563eb,#7c3aed);transition:width .8s ease}',
+      '.tk-bar.gold i{background:linear-gradient(90deg,#d97706,#fbbf24)}',
+      '.tk-bar span{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 11px;font-size:12px;font-weight:900;text-shadow:0 1px 3px rgba(0,0,0,.6)}'
+    ].join('');
+    document.head.appendChild(st);
+  }
+
+  function html(){
+    var c = cur() || {};
+    var me = state.users.find(function(u){return String(u.email)===String(c.email);}) || c;
+    var sorted = state.users.slice().sort(function(x,y){return (y.points||0)-(x.points||0);});
+    var rank = sorted.findIndex(function(u){return String(u.email)===String(c.email);}) + 1;
+    var online = state.users.filter(function(u){return u.online===true || (u.lastActive && (Date.now()-ts(u.lastActive) < 15*60000));}).length;
+    if(state.users.length && online<1) online=1;
+    var raw=[];
+    state.posts.forEach(function(p){ raw.push({t:ts(p.createdAt),who:p.author||'خريج',txt:'📝 <b>'+esc(p.author||'خريج')+'</b> نشر منشور جديد · '+ago(p.createdAt)}); });
+    state.comments.forEach(function(x){ raw.push({t:ts(x.createdAt),who:x.author||'خريج',txt:'💬 <b>'+esc(x.author||'خريج')+'</b> علق على منشور · '+ago(x.createdAt)}); });
+    state.users.forEach(function(u){ if(u.createdAt) raw.push({t:ts(u.createdAt),who:u.name||'خريج',txt:'🎓 <b>'+esc(u.name)+'</b> انضم للمنصة'+(u.city?' من '+esc(u.city):'')+' · '+ago(u.createdAt)}); });
+    raw.sort(function(x,y){return y.t-x.t;});
+    var seen={}, acts=[];
+    [false,true].forEach(function(mine){
+      raw.forEach(function(a){
+        var isMine = me && a.who===me.name;
+        if(isMine!==mine || acts.length>=4 || seen[a.who]) return;
+        seen[a.who]=1; acts.push(a.txt);
+      });
+    });
+    var totalVotes = state.votes.a + state.votes.b;
+    var pa = totalVotes ? Math.round(state.votes.a/totalVotes*100) : 50;
+    var poll = state.myVote
+      ? '<div class="tk-bar"><i style="width:'+pa+'%"></i><span><em>'+esc(Q.a)+(state.myVote==='a'?' ✓':'')+'</em><em>'+pa+'%</em></span></div>'
+        + '<div class="tk-bar gold"><i style="width:'+(100-pa)+'%"></i><span><em>'+esc(Q.b)+(state.myVote==='b'?' ✓':'')+'</em><em>'+(100-pa)+'%</em></span></div>'
+        + '<p style="margin:4px 0 0">صوّت '+totalVotes+' خريج · النتيجة بتتحدث لحظياً</p>'
+      : '<div class="tk-vote"><button data-tk-vote="a">'+esc(Q.a)+'</button><button data-tk-vote="b">'+esc(Q.b)+'</button></div>'
+        + '<p style="margin:8px 0 0">صوّت عشان تشوف النتيجة · صوّت لحد دلوقتي '+totalVotes+'</p>';
+    return '<div class="row"><div class="tk-ava">'+(me.pic?'<img src="'+esc(me.pic)+'" alt="">':esc((me.name||'خ').trim().charAt(0)))+'</div>'
+      + '<div><div class="tk-name">أهلاً بيك يا '+esc(me.name||'خريج')+(me.role==='admin'?'<span class="tk-badge">👑 المؤسس</span>':'')+'</div>'
+      + '<div class="tk-sub">'+(rank>0?'ترتيبك <b style="color:#fbbf24">#'+rank+'</b> في المنصة · ':'')+'نقاطك '+(me.points||0)+(me.city?' · '+esc(me.city):'')+'</div></div></div>'
+      + '<div class="tk-stats"><div class="tk-stat"><b>'+state.users.length+'</b><span>خريج مسجل</span></div>'
+      + '<div class="tk-stat"><b><span class="tk-dot"></span>'+online+'</b><span>متصل دلوقتي</span></div>'
+      + '<div class="tk-stat"><b>'+state.posts.length+'</b><span>منشور</span></div></div>'
+      + (acts.length?'<div class="tk-act">'+acts.map(function(a){return '<div>'+a+'</div>';}).join('')+'</div>':'')
+      + '<div class="tk-poll"><h3>📊 سؤال اليوم: '+esc(Q.q)+'</h3><p>كل يوم سؤال جديد</p>'+poll+'</div>';
+  }
+
+  function renderCard(){
+    var el = document.getElementById('tk-live-home');
+    if(el) el.innerHTML = html();
+  }
+
+  function findHost(){
+    if(localStorage.getItem('tk_log')!=='1' || !cur()) return null;
+    var app = document.getElementById('app'); if(!app) return null;
+    if(app.querySelector('.chat-messages')) return null;
+    if(app.querySelector('input[type="password"]')) return null;
+    var scrollers = app.querySelectorAll('.scroll, .flex-1.overflow-y-auto, .overflow-y-auto');
+    var best=null, bestH=0;
+    for(var i=0;i<scrollers.length;i++){
+      var s = scrollers[i];
+      var r = s.getBoundingClientRect();
+      if(r.width<200 || r.height<200) continue;
+      if(!s.textContent || s.textContent.length < 40) continue;
+      // الرئيسية هي اللي فيها ترحيب المنصة
+      if(s.textContent.indexOf('منصة تكنو خريج')>-1 || s.textContent.indexOf('دعوة دفعتك')>-1) return s;
+      if(r.height>bestH){ bestH=r.height; best=s; }
+    }
+    return best;
+  }
+
+  function fixNav(host){
+    try{
+      host.style.flex='1 1 auto'; host.style.minHeight='0';
+      var app=document.getElementById('app'); if(!app) return;
+      for(var i=0;i<app.children.length;i++){
+        var ch=app.children[i];
+        if(ch===host) { ch.style.order='1'; continue; }
+        var t=ch.textContent||'';
+        if(t.indexOf('الرئيسية')>-1 && t.indexOf('الخريجين')>-1){
+          ch.style.order='99'; ch.style.flexShrink='0'; ch.style.marginTop='auto';
+          ch.style.position='relative'; ch.style.zIndex='50';
+        }
+      }
+    }catch(e){}
+  }
+  function ensureCard(){
+    injectStyle();
+    var host = findHost();
+    var el = document.getElementById('tk-live-home');
+    if(!host){ if(el) el.remove(); return; }
+    if(!el){
+      el = document.createElement('section');
+      el.id = 'tk-live-home'; el.className = 'tk-live';
+      el.innerHTML = html();
+    }
+    // يتحط بعد كارت الترحيب، عمره ما يتحط أول عنصر عشان ميزحمش الأزرار
+    var anchor=null;
+    for(var i=0;i<host.children.length;i++){
+      var t=host.children[i].textContent||'';
+      if(host.children[i].id==='tk-live-home'||host.children[i].id==='tk-grad-day') continue;
+      if(t.indexOf('منصة تكنو خريج')>-1 || t.indexOf('دعوة دفعتك')>-1){ anchor=host.children[i]; break; }
+    }
+    if(!anchor){ if(el.parentElement) el.remove(); return; }
+    if(el.previousElementSibling!==anchor) anchor.after(el);
+  }
+
+  document.addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('[data-tk-vote]');
+    if(!b || state.myVote) return;
+    var choice = b.getAttribute('data-tk-vote');
+    var c = cur(); if(!c) return;
+    state.myVote = choice; state.votes[choice]++;
+    localStorage.setItem('tk_poll_'+dayKey, choice);
+    renderCard();
+    var d = db();
+    if(d){
+      var id = dayKey + '_' + String(c.email||c.id).replace(/[^a-z0-9@._-]/gi,'_');
+      d.collection('live_poll_votes').doc(id).set({day:dayKey, choice:choice, email:c.email||'', name:c.name||'', createdAt:Date.now()}).catch(function(){});
+    }
+  });
+
+  function subscribe(){
+    var d = db(); if(!d){ setTimeout(subscribe, 1500); return; }
+    state.myVote = localStorage.getItem('tk_poll_'+dayKey) || null;
+    d.collection('users').onSnapshot(function(snap){ state.users = snap.docs.map(function(x){return x.data();}); renderCard(); }, function(){});
+    d.collection('posts').orderBy('createdAt','desc').limit(20).onSnapshot(function(snap){ state.posts = snap.docs.map(function(x){return x.data();}); renderCard(); }, function(){});
+    d.collection('post_comments').orderBy('createdAt','desc').limit(10).onSnapshot(function(snap){ state.comments = snap.docs.map(function(x){return x.data();}); renderCard(); }, function(){});
+    d.collection('live_poll_votes').where('day','==',dayKey).onSnapshot(function(snap){
+      var v={a:0,b:0}; var c=cur();
+      snap.forEach(function(x){ var dta=x.data(); if(dta.choice==='a'||dta.choice==='b') v[dta.choice]++; if(c && dta.email===c.email) state.myVote=dta.choice; });
+      state.votes=v; renderCard();
+    }, function(){});
+  }
+
+  var obs = new MutationObserver(function(){ ensureCard(); });
+  function start(){
+    ensureCard(); subscribe();
+    var app = document.getElementById('app');
+    if(app) obs.observe(app, {childList:true, subtree:true});
+    setInterval(ensureCard, 1500);
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
